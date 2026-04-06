@@ -1,0 +1,35 @@
+{
+  "name": "opencode-multiplexer",
+  "version": "1.0.0",
+  "description": "Auto-spawn tmux/zellij panes for OpenCode subagent sessions",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "lint": "biome check .",
+    "format": "biome format --write ."
+  },
+  "keywords": [
+    "opencode",
+    "plugin",
+    "tmux",
+    "zellij",
+    "multiplexer",
+    "subagent"
+  ],
+  "author": "",
+  "license": "MIT",
+  "peerDependencies": {
+    "@opencode-ai/plugin": "^0.x",
+    "@opencode-ai/sdk": "^0.x"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^1.9.0",
+    "typescript": "^5.6.0"
+  }
+}

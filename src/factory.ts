@@ -1,0 +1,58 @@
+/**
+ * Multiplexer factory
+ */
+
+import type { Multiplexer, MultiplexerConfig } from './types';
+import { TmuxMultiplexer } from './tmux';
+import { ZellijMultiplexer } from './zellij';
+
+const multiplexerCache = new Map<string, Multiplexer>();
+
+export function getMultiplexer(config: MultiplexerConfig): Multiplexer | null {
+  const { type } = config;
+
+  if (type === 'none') return null;
+
+  // Return cached instance if available
+  const cached = multiplexerCache.get(type);
+  if (cached) return cached;
+
+  let multiplexer: Multiplexer;
+  let actualType: string;
+
+  switch (type) {
+    case 'tmux':
+      multiplexer = new TmuxMultiplexer();
+      actualType = 'tmux';
+      break;
+    case 'zellij':
+      multiplexer = new ZellijMultiplexer();
+      actualType = 'zellij';
+      break;
+    case 'auto': {
+      // Auto-detect based on environment variables
+      if (process.env.TMUX) {
+        multiplexer = new TmuxMultiplexer();
+        actualType = 'tmux';
+      } else if (process.env.ZELLIJ) {
+        multiplexer = new ZellijMultiplexer();
+        actualType = 'zellij';
+      } else {
+        console.log('[multiplexer] auto: not inside any session, disabling');
+        return null;
+      }
+      break;
+    }
+    default:
+      console.log(`[multiplexer] Unknown type: ${type}`);
+      return null;
+  }
+
+  multiplexerCache.set(actualType, multiplexer);
+  console.log(`[multiplexer] Created ${actualType} instance`);
+  return multiplexer;
+}
+
+export function clearMultiplexerCache(): void {
+  multiplexerCache.clear();
+}
