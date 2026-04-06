@@ -4,7 +4,8 @@
  */
 
 import { spawn } from 'bun';
-import type { Multiplexer, PaneResult } from '../types';
+import type { Multiplexer, PaneResult } from '../types.js';
+import { log } from '../../logger.js';
 
 export class ZellijMultiplexer implements Multiplexer {
   readonly type = 'zellij' as const;
@@ -32,7 +33,7 @@ export class ZellijMultiplexer implements Multiplexer {
   ): Promise<PaneResult> {
     const zellij = await this.getBinary();
     if (!zellij) {
-      console.error('[zellij] spawnPane: zellij binary not found');
+      log('[zellij] spawnPane: zellij binary not found');
       return { success: false };
     }
 
@@ -52,7 +53,7 @@ export class ZellijMultiplexer implements Multiplexer {
         opencodeCmd,
       ];
 
-      console.log('[zellij] spawnPane: executing', { zellij, args });
+      log('[zellij] spawnPane: executing', { zellij, args });
 
       const proc = spawn([zellij, ...args], {
         stdout: 'pipe',
@@ -62,17 +63,17 @@ export class ZellijMultiplexer implements Multiplexer {
       const exitCode = await proc.exited;
       const stderr = await new Response(proc.stderr).text();
 
-      console.log('[zellij] spawnPane: result', { exitCode, stderr: stderr.trim() });
+      log('[zellij] spawnPane: result', { exitCode, stderr: stderr.trim() });
 
       if (exitCode === 0) {
-        console.log('[zellij] spawnPane: SUCCESS', { sessionId });
+        log('[zellij] spawnPane: SUCCESS', { sessionId });
         // Zellij doesn't give us a pane ID like tmux does
         return { success: true, paneId: `zellij-${sessionId}` };
       }
 
       return { success: false };
     } catch (err) {
-      console.error('[zellij] spawnPane: exception', { error: String(err) });
+      log('[zellij] spawnPane: exception', { error: String(err) });
       return { success: false };
     }
   }

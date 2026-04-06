@@ -4,7 +4,8 @@
  */
 
 import { spawn } from 'bun';
-import type { Multiplexer, PaneResult } from '../types';
+import type { Multiplexer, PaneResult } from '../types.js';
+import { log } from '../../logger.js';
 
 export class TmuxMultiplexer implements Multiplexer {
   readonly type = 'tmux' as const;
@@ -33,7 +34,7 @@ export class TmuxMultiplexer implements Multiplexer {
   ): Promise<PaneResult> {
     const tmux = await this.getBinary();
     if (!tmux) {
-      console.error('[tmux] spawnPane: tmux binary not found');
+      log('[tmux] spawnPane: tmux binary not found');
       return { success: false };
     }
 
@@ -52,7 +53,7 @@ export class TmuxMultiplexer implements Multiplexer {
         opencodeCmd,
       ];
 
-      console.log('[tmux] spawnPane: executing', { tmux, args });
+      log('[tmux] spawnPane: executing', { tmux, args });
 
       const proc = spawn([tmux, ...args], {
         stdout: 'pipe',
@@ -64,7 +65,7 @@ export class TmuxMultiplexer implements Multiplexer {
       const stderr = await new Response(proc.stderr).text();
       const paneId = stdout.trim();
 
-      console.log('[tmux] spawnPane: result', {
+      log('[tmux] spawnPane: result', {
         exitCode,
         paneId,
         stderr: stderr.trim(),
@@ -78,32 +79,32 @@ export class TmuxMultiplexer implements Multiplexer {
         );
         await renameProc.exited;
 
-        console.log('[tmux] spawnPane: SUCCESS', { paneId });
+        log('[tmux] spawnPane: SUCCESS', { paneId });
         return { success: true, paneId };
       }
 
       return { success: false };
     } catch (err) {
-      console.error('[tmux] spawnPane: exception', { error: String(err) });
+      log('[tmux] spawnPane: exception', { error: String(err) });
       return { success: false };
     }
   }
 
   async closePane(paneId: string): Promise<boolean> {
     if (!paneId) {
-      console.error('[tmux] closePane: no paneId provided');
+      log('[tmux] closePane: no paneId provided');
       return false;
     }
 
     const tmux = await this.getBinary();
     if (!tmux) {
-      console.error('[tmux] closePane: tmux binary not found');
+      log('[tmux] closePane: tmux binary not found');
       return false;
     }
 
     try {
       // Send Ctrl+C for graceful shutdown
-      console.log('[tmux] closePane: sending Ctrl+C', { paneId });
+      log('[tmux] closePane: sending Ctrl+C', { paneId });
       const ctrlCProc = spawn([tmux, 'send-keys', '-t', paneId, 'C-c'], {
         stdout: 'pipe',
         stderr: 'pipe',
@@ -114,7 +115,7 @@ export class TmuxMultiplexer implements Multiplexer {
       await new Promise((r) => setTimeout(r, 250));
 
       // Kill the pane
-      console.log('[tmux] closePane: killing pane', { paneId });
+      log('[tmux] closePane: killing pane', { paneId });
       const proc = spawn([tmux, 'kill-pane', '-t', paneId], {
         stdout: 'pipe',
         stderr: 'pipe',
@@ -123,17 +124,17 @@ export class TmuxMultiplexer implements Multiplexer {
       const exitCode = await proc.exited;
       const stderr = await new Response(proc.stderr).text();
 
-      console.log('[tmux] closePane: result', { exitCode, stderr: stderr.trim() });
+      log('[tmux] closePane: result', { exitCode, stderr: stderr.trim() });
 
       if (exitCode === 0) {
         return true;
       }
 
       // Pane might already be closed
-      console.log('[tmux] closePane: failed (pane may already be closed)', { paneId });
+      log('[tmux] closePane: failed (pane may already be closed)', { paneId });
       return false;
     } catch (err) {
-      console.error('[tmux] closePane: exception', { error: String(err) });
+      log('[tmux] closePane: exception', { error: String(err) });
       return false;
     }
   }
@@ -155,14 +156,14 @@ export class TmuxMultiplexer implements Multiplexer {
 
       const exitCode = await proc.exited;
       if (exitCode !== 0) {
-        console.error("[tmux] findBinary: 'which tmux' failed", { exitCode });
+        log("[tmux] findBinary: 'which tmux' failed", { exitCode });
         return null;
       }
 
       const stdout = await new Response(proc.stdout).text();
       const path = stdout.trim().split('\n')[0];
       if (!path) {
-        console.error('[tmux] findBinary: no path in output');
+        log('[tmux] findBinary: no path in output');
         return null;
       }
 
@@ -173,14 +174,14 @@ export class TmuxMultiplexer implements Multiplexer {
       });
       const verifyExit = await verifyProc.exited;
       if (verifyExit !== 0) {
-        console.error('[tmux] findBinary: tmux -V failed', { path, verifyExit });
+        log('[tmux] findBinary: tmux -V failed', { path, verifyExit });
         return null;
       }
 
-      console.log('[tmux] findBinary: found', { path });
+      log('[tmux] findBinary: found', { path });
       return path;
     } catch (err) {
-      console.error('[tmux] findBinary: exception', { error: String(err) });
+      log('[tmux] findBinary: exception', { error: String(err) });
       return null;
     }
   }

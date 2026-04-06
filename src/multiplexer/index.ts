@@ -7,8 +7,8 @@ export {
   clearMultiplexerCache,
   getMultiplexer,
   startAvailabilityCheck,
-} from './factory';
-export { TmuxMultiplexer } from './tmux';
-export { ZellijMultiplexer } from './zellij';
-export type { Multiplexer, PaneResult, MultiplexerConfig, SessionEvent } from './types';
-export { isServerRunning } from './types';
+} from './factory.js';
+export { TmuxMultiplexer } from './tmux/index.js';
+export { ZellijMultiplexer } from './zellij/index.js';
+export type { Multiplexer, PaneResult, MultiplexerConfig, SessionEvent } from './types.js';
+export { isServerRunning } from './types.js';

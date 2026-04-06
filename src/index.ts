@@ -27,8 +27,8 @@ import {
   isServerRunning,
   type Multiplexer,
   type MultiplexerConfig,
-  type SessionEvent,
-} from './multiplexer';
+} from './multiplexer/index.js';
+import { log } from './logger.js';
 
 interface TrackedSession {
   sessionId: string;
@@ -38,11 +38,19 @@ interface TrackedSession {
   createdAt: number;
 }
 
+interface SessionEventProperties {
+  info?: { id?: string; parentID?: string; title?: string };
+  sessionID?: string;
+  status?: { type: string };
+}
+
 const MultiplexerPlugin: Plugin = async (ctx) => {
-  const { client, directory, serverUrl } = ctx;
+  const { client, directory } = ctx;
+  const serverUrl = (ctx as unknown as { serverUrl?: URL }).serverUrl;
+  const config = (ctx as unknown as { config?: Record<string, unknown> }).config;
 
   // Load config from opencode config
-  const opencodeConfig = (ctx.config ?? {}) as { multiplexer?: MultiplexerConfig };
+  const opencodeConfig = (config ?? {}) as { multiplexer?: MultiplexerConfig };
   const multiplexerConfig: MultiplexerConfig = {
     type: opencodeConfig.multiplexer?.type ?? 'auto',
   };
@@ -54,7 +62,7 @@ const MultiplexerPlugin: Plugin = async (ctx) => {
   // Check if we're inside a multiplexer session
   const insideSession = multiplexer?.isInsideSession() ?? false;
 
-  console.log('[opencode-multiplexer] initialized', {
+  log('[opencode-multiplexer] initialized', {
     type: multiplexerConfig.type,
     enabled,
     insideSession,
@@ -70,14 +78,9 @@ const MultiplexerPlugin: Plugin = async (ctx) => {
   const defaultPort = process.env.OPENCODE_PORT ?? '4096';
   const attachUrl = serverUrl?.toString() ?? `http://localhost:${defaultPort}`;
 
-  // Verify server is running
-  const serverRunning = await isServerRunning(attachUrl);
-  if (!serverRunning) {
-    console.error('[opencode-multiplexer] server not running, disabling', {
-      serverUrl: attachUrl,
-    });
-    return {};
-  }
+  log('[opencode-multiplexer] server url configured', {
+    serverUrl: attachUrl,
+  });
 
   // Track spawned sessions
   const sessions = new Map<string, TrackedSession>();
@@ -85,10 +88,12 @@ const MultiplexerPlugin: Plugin = async (ctx) => {
   return {
     name: 'opencode-multiplexer',
 
-    event: async ({ event }: { event: SessionEvent }): Promise<void> => {
+    event: async (input: { event: { type: string; properties?: unknown } }): Promise<void> => {
+      const props = input.event.properties as SessionEventProperties | undefined;
+      
       // Handle session.created - spawn pane for subagents
-      if (event.type === 'session.created') {
-        const info = event.properties?.info;
+      if (input.event.type === 'session.created') {
+        const info = props?.info;
         if (!info?.id || !info?.parentID) {
           // Not a child session (no parent), skip
           return;
@@ -100,15 +105,24 @@ const MultiplexerPlugin: Plugin = async (ctx) => {
 
         // Skip if already tracked
         if (sessions.has(sessionId)) {
-          console.log('[multiplexer] session already tracked', { sessionId });
+          log('[multiplexer] session already tracked', { sessionId });
           return;
         }
 
-        console.log('[multiplexer] child session created, spawning pane', {
+        log('[multiplexer] child session created, spawning pane', {
           sessionId,
           parentId,
           title,
         });
+
+        // Check server is running before spawning (like upstream)
+        const serverRunning = await isServerRunning(attachUrl);
+        if (!serverRunning) {
+          log('[multiplexer] server not running, skipping pane spawn', {
+            serverUrl: attachUrl,
+          });
+          return;
+        }
 
         // Spawn pane
         const result = await (multiplexer as Multiplexer).spawnPane(
@@ -126,28 +140,28 @@ const MultiplexerPlugin: Plugin = async (ctx) => {
             title,
             createdAt: now,
           });
-          console.log('[multiplexer] pane spawned', {
+          log('[multiplexer] pane spawned', {
             sessionId,
             paneId: result.paneId,
           });
         } else {
-          console.error('[multiplexer] failed to spawn pane', {
+          log('[multiplexer] failed to spawn pane', {
             sessionId,
           });
         }
       }
 
       // Handle session.status - close pane when idle
-      if (event.type === 'session.status') {
-        const sessionId = event.properties?.sessionID;
+      if (input.event.type === 'session.status') {
+        const sessionId = props?.sessionID;
         if (!sessionId) return;
 
         const tracked = sessions.get(sessionId);
         if (!tracked) return;
 
         // If session is idle (completed), close the pane
-        if (event.properties?.status?.type === 'idle') {
-          console.log('[multiplexer] closing session pane', {
+        if (props?.status?.type === 'idle') {
+          log('[multiplexer] closing session pane', {
             sessionId,
             paneId: tracked.paneId,
           });
@@ -155,20 +169,20 @@ const MultiplexerPlugin: Plugin = async (ctx) => {
           sessions.delete(sessionId);
 
           if (sessions.size === 0) {
-            console.log('[multiplexer] all sessions closed');
+            log('[multiplexer] all sessions closed');
           }
         }
       }
 
       // Handle session.deleted - cleanup pane
-      if (event.type === 'session.deleted') {
+      if (input.event.type === 'session.deleted') {
         const sessionId =
-          event.properties?.sessionID ?? event.properties?.info?.id;
+          props?.sessionID ?? props?.info?.id;
         if (!sessionId) return;
 
         const tracked = sessions.get(sessionId);
         if (tracked) {
-          console.log('[multiplexer] session deleted, closing pane', {
+          log('[multiplexer] session deleted, closing pane', {
             sessionId,
             paneId: tracked.paneId,
           });

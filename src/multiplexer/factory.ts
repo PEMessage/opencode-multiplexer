@@ -3,9 +3,10 @@
  * Aligned with oh-my-opencode-slim structure
  */
 
-import type { Multiplexer, MultiplexerConfig } from './types';
-import { TmuxMultiplexer } from './tmux';
-import { ZellijMultiplexer } from './zellij';
+import type { Multiplexer, MultiplexerConfig } from './types.js';
+import { TmuxMultiplexer } from './tmux/index.js';
+import { ZellijMultiplexer } from './zellij/index.js';
+import { log } from '../logger.js';
 
 const multiplexerCache = new Map<string, Multiplexer>();
 
@@ -44,19 +45,19 @@ export function getMultiplexer(config: MultiplexerConfig): Multiplexer | null {
         actualType = 'zellij';
       } else {
         // Not inside any session, disable multiplexer
-        console.log('[multiplexer] auto: not inside any session, disabling');
+        log('[multiplexer] auto: not inside any session, disabling');
         return null;
       }
       break;
     }
     default:
-      console.log(`[multiplexer] Unknown type: ${type}`);
+      log(`[multiplexer] Unknown type: ${type}`);
       return null;
   }
 
   // Cache the instance under the actual type (not 'auto')
   multiplexerCache.set(actualType, multiplexer);
-  console.log(`[multiplexer] Created ${actualType} instance`);
+  log(`[multiplexer] Created ${actualType} instance`);
 
   return multiplexer;
 }
