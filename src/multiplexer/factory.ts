@@ -1,5 +1,6 @@
 /**
  * Multiplexer factory
+ * Aligned with oh-my-opencode-slim structure
  */
 
 import type { Multiplexer, MultiplexerConfig } from './types';
@@ -11,11 +12,15 @@ const multiplexerCache = new Map<string, Multiplexer>();
 export function getMultiplexer(config: MultiplexerConfig): Multiplexer | null {
   const { type } = config;
 
-  if (type === 'none') return null;
+  if (type === 'none') {
+    return null;
+  }
 
   // Return cached instance if available
   const cached = multiplexerCache.get(type);
-  if (cached) return cached;
+  if (cached) {
+    return cached;
+  }
 
   let multiplexer: Multiplexer;
   let actualType: string;
@@ -30,7 +35,7 @@ export function getMultiplexer(config: MultiplexerConfig): Multiplexer | null {
       actualType = 'zellij';
       break;
     case 'auto': {
-      // Auto-detect based on environment variables
+      // Auto-detect based on environment variables only
       if (process.env.TMUX) {
         multiplexer = new TmuxMultiplexer();
         actualType = 'tmux';
@@ -38,6 +43,7 @@ export function getMultiplexer(config: MultiplexerConfig): Multiplexer | null {
         multiplexer = new ZellijMultiplexer();
         actualType = 'zellij';
       } else {
+        // Not inside any session, disable multiplexer
         console.log('[multiplexer] auto: not inside any session, disabling');
         return null;
       }
@@ -48,11 +54,18 @@ export function getMultiplexer(config: MultiplexerConfig): Multiplexer | null {
       return null;
   }
 
+  // Cache the instance under the actual type (not 'auto')
   multiplexerCache.set(actualType, multiplexer);
   console.log(`[multiplexer] Created ${actualType} instance`);
+
   return multiplexer;
 }
 
 export function clearMultiplexerCache(): void {
   multiplexerCache.clear();
+}
+
+export function startAvailabilityCheck(_config: MultiplexerConfig): void {
+  // Fire and forget - don't await
+  // This is a placeholder for compatibility with upstream API
 }

@@ -2,6 +2,8 @@
 
 Auto-spawns tmux/zellij panes for OpenCode subagent sessions.
 
+This is a minimal extraction from [oh-my-opencode-slim](https://github.com/alvinunreal/oh-my-opencode-slim) that **only handles pane management** without background task orchestration.
+
 ## Features
 
 - **Zero configuration**: Works out of the box with auto-detection
@@ -63,6 +65,18 @@ bun run build
 # Watch mode
 bun run dev
 ```
+
+## Differences from oh-my-opencode-slim
+
+| Feature | oh-my-opencode-slim | opencode-multiplexer |
+|---------|---------------------|----------------------|
+| `background_task` tool | ✅ Yes | ❌ No |
+| Permission control | ✅ Yes | ❌ No |
+| Result notification | ✅ Yes | ❌ No |
+| Pane management | ✅ Yes | ✅ Yes |
+| Code complexity | Higher | Minimal |
+
+This plugin is for users who **only want pane visualization** without the full background task orchestration.
 
 ## License
 

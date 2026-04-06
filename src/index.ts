@@ -5,6 +5,9 @@
  * Works with both OpenCode's built-in Task tool and any other
  * session creation mechanism.
  *
+ * This is a minimal extraction from oh-my-opencode-slim that only
+ * handles pane management without background task orchestration.
+ *
  * Usage:
  *   1. Install plugin in OpenCode
  *   2. Configure multiplexer type (tmux/zellij/auto)
@@ -19,8 +22,13 @@
  */
 
 import type { Plugin } from '@opencode-ai/plugin';
-import { getMultiplexer } from './factory';
-import type { Multiplexer, MultiplexerConfig, SessionEvent } from './types';
+import {
+  getMultiplexer,
+  isServerRunning,
+  type Multiplexer,
+  type MultiplexerConfig,
+  type SessionEvent,
+} from './multiplexer';
 
 interface TrackedSession {
   sessionId: string;
@@ -62,6 +70,15 @@ const MultiplexerPlugin: Plugin = async (ctx) => {
   const defaultPort = process.env.OPENCODE_PORT ?? '4096';
   const attachUrl = serverUrl?.toString() ?? `http://localhost:${defaultPort}`;
 
+  // Verify server is running
+  const serverRunning = await isServerRunning(attachUrl);
+  if (!serverRunning) {
+    console.error('[opencode-multiplexer] server not running, disabling', {
+      serverUrl: attachUrl,
+    });
+    return {};
+  }
+
   // Track spawned sessions
   const sessions = new Map<string, TrackedSession>();
 
@@ -83,30 +100,40 @@ const MultiplexerPlugin: Plugin = async (ctx) => {
 
         // Skip if already tracked
         if (sessions.has(sessionId)) {
-          console.log(`[multiplexer] Session already tracked: ${sessionId}`);
+          console.log('[multiplexer] session already tracked', { sessionId });
           return;
         }
 
-        console.log(`[multiplexer] Spawning pane for subagent session`, {
+        console.log('[multiplexer] child session created, spawning pane', {
           sessionId,
           parentId,
           title,
         });
 
         // Spawn pane
-        const result = await multiplexer!.spawnPane(sessionId, title, attachUrl);
+        const result = await (multiplexer as Multiplexer).spawnPane(
+          sessionId,
+          title,
+          attachUrl,
+        );
 
         if (result.success && result.paneId) {
+          const now = Date.now();
           sessions.set(sessionId, {
             sessionId,
             paneId: result.paneId,
             parentId,
             title,
-            createdAt: Date.now(),
+            createdAt: now,
           });
-          console.log(`[multiplexer] Pane spawned: ${result.paneId}`);
+          console.log('[multiplexer] pane spawned', {
+            sessionId,
+            paneId: result.paneId,
+          });
         } else {
-          console.error(`[multiplexer] Failed to spawn pane for ${sessionId}`);
+          console.error('[multiplexer] failed to spawn pane', {
+            sessionId,
+          });
         }
       }
 
@@ -120,21 +147,32 @@ const MultiplexerPlugin: Plugin = async (ctx) => {
 
         // If session is idle (completed), close the pane
         if (event.properties?.status?.type === 'idle') {
-          console.log(`[multiplexer] Session ${sessionId} idle, closing pane`);
-          await multiplexer!.closePane(tracked.paneId);
+          console.log('[multiplexer] closing session pane', {
+            sessionId,
+            paneId: tracked.paneId,
+          });
+          await (multiplexer as Multiplexer).closePane(tracked.paneId);
           sessions.delete(sessionId);
+
+          if (sessions.size === 0) {
+            console.log('[multiplexer] all sessions closed');
+          }
         }
       }
 
       // Handle session.deleted - cleanup pane
       if (event.type === 'session.deleted') {
-        const sessionId = event.properties?.sessionID ?? event.properties?.info?.id;
+        const sessionId =
+          event.properties?.sessionID ?? event.properties?.info?.id;
         if (!sessionId) return;
 
         const tracked = sessions.get(sessionId);
         if (tracked) {
-          console.log(`[multiplexer] Session ${sessionId} deleted, closing pane`);
-          await multiplexer!.closePane(tracked.paneId);
+          console.log('[multiplexer] session deleted, closing pane', {
+            sessionId,
+            paneId: tracked.paneId,
+          });
+          await (multiplexer as Multiplexer).closePane(tracked.paneId);
           sessions.delete(sessionId);
         }
       }

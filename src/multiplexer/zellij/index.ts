@@ -1,17 +1,21 @@
 /**
  * Zellij multiplexer implementation
+ * Simplified from oh-my-opencode-slim - creates panes directly without tab management
  */
 
 import { spawn } from 'bun';
-import type { Multiplexer, PaneResult } from './types';
+import type { Multiplexer, PaneResult } from '../types';
 
 export class ZellijMultiplexer implements Multiplexer {
   readonly type = 'zellij' as const;
+
   private binaryPath: string | null = null;
   private hasChecked = false;
 
   async isAvailable(): Promise<boolean> {
-    if (this.hasChecked) return this.binaryPath !== null;
+    if (this.hasChecked) {
+      return this.binaryPath !== null;
+    }
     this.binaryPath = await this.findBinary();
     this.hasChecked = true;
     return this.binaryPath !== null;
@@ -28,24 +32,27 @@ export class ZellijMultiplexer implements Multiplexer {
   ): Promise<PaneResult> {
     const zellij = await this.getBinary();
     if (!zellij) {
-      console.error('[zellij] Binary not found');
+      console.error('[zellij] spawnPane: zellij binary not found');
       return { success: false };
     }
 
     try {
-      // Build the attach command
       const opencodeCmd = `opencode attach ${serverUrl} --session ${sessionId}`;
+      const paneName = description.slice(0, 30).replace(/"/g, '\\"');
 
-      // zellij run --name <name> -- <cmd>
+      // zellij run --name <name> --close-on-exit -- <cmd>
       const args = [
         'run',
         '--name',
-        description.slice(0, 30),
+        paneName,
+        '--close-on-exit',
         '--',
-        'bash',
+        'sh',
         '-c',
         opencodeCmd,
       ];
+
+      console.log('[zellij] spawnPane: executing', { zellij, args });
 
       const proc = spawn([zellij, ...args], {
         stdout: 'pipe',
@@ -55,24 +62,51 @@ export class ZellijMultiplexer implements Multiplexer {
       const exitCode = await proc.exited;
       const stderr = await new Response(proc.stderr).text();
 
+      console.log('[zellij] spawnPane: result', { exitCode, stderr: stderr.trim() });
+
       if (exitCode === 0) {
-        console.log(`[zellij] Pane spawned for session ${sessionId}`);
+        console.log('[zellij] spawnPane: SUCCESS', { sessionId });
         // Zellij doesn't give us a pane ID like tmux does
         return { success: true, paneId: `zellij-${sessionId}` };
       }
 
-      console.error(`[zellij] Failed to spawn pane: ${stderr.trim()}`);
       return { success: false };
     } catch (err) {
-      console.error(`[zellij] Exception: ${err}`);
+      console.error('[zellij] spawnPane: exception', { error: String(err) });
       return { success: false };
     }
   }
 
-  async closePane(_paneId: string): Promise<boolean> {
-    // Zellij doesn't have a direct "close pane" command
-    // The pane closes when the process exits
-    return true;
+  async closePane(paneId: string): Promise<boolean> {
+    if (!paneId || paneId === 'unknown') {
+      return true;
+    }
+
+    const zellij = await this.getBinary();
+    if (!zellij) {
+      return false;
+    }
+
+    try {
+      // Send Ctrl+C for graceful shutdown
+      await spawn([zellij, 'action', 'write', paneId, '\u0003'], {
+        stdout: 'ignore',
+        stderr: 'ignore',
+      }).exited;
+
+      await new Promise((r) => setTimeout(r, 250));
+
+      // Close the pane
+      const proc = spawn(
+        [zellij, 'action', 'close-pane', paneId],
+        { stdout: 'pipe', stderr: 'pipe' },
+      );
+
+      const exitCode = await proc.exited;
+      return exitCode === 0 || exitCode === 1;
+    } catch {
+      return false;
+    }
   }
 
   private async getBinary(): Promise<string | null> {
@@ -81,31 +115,15 @@ export class ZellijMultiplexer implements Multiplexer {
   }
 
   private async findBinary(): Promise<string | null> {
-    const isWindows = process.platform === 'win32';
-    const cmd = isWindows ? 'where' : 'which';
-
+    const cmd = process.platform === 'win32' ? 'where' : 'which';
     try {
       const proc = spawn([cmd, 'zellij'], {
         stdout: 'pipe',
         stderr: 'pipe',
       });
-
-      const exitCode = await proc.exited;
-      if (exitCode !== 0) return null;
-
+      if ((await proc.exited) !== 0) return null;
       const stdout = await new Response(proc.stdout).text();
-      const path = stdout.trim().split('\n')[0];
-      if (!path) return null;
-
-      // Verify it works
-      const verifyProc = spawn([path, '--version'], {
-        stdout: 'pipe',
-        stderr: 'pipe',
-      });
-      const verifyExit = await verifyProc.exited;
-      if (verifyExit !== 0) return null;
-
-      return path;
+      return stdout.trim().split('\n')[0] || null;
     } catch {
       return null;
     }
